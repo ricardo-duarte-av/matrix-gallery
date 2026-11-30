@@ -12,20 +12,22 @@ import (
 )
 
 type Handler struct {
-	manager     *StoreManager
-	proxy       *Proxy
-	lockedRoom  id.RoomID
-	mediaSecret string
+	manager      *StoreManager
+	proxy        *Proxy
+	lockedRoom   id.RoomID
+	mediaSecret  string
+	showCaptions bool
 }
 
-func newHandler(manager *StoreManager, proxy *Proxy, lockedRoom id.RoomID, mediaSecret string) *Handler {
-	return &Handler{manager: manager, proxy: proxy, lockedRoom: lockedRoom, mediaSecret: mediaSecret}
+func newHandler(manager *StoreManager, proxy *Proxy, lockedRoom id.RoomID, mediaSecret string, showCaptions bool) *Handler {
+	return &Handler{manager: manager, proxy: proxy, lockedRoom: lockedRoom, mediaSecret: mediaSecret, showCaptions: showCaptions}
 }
 
 func (h *Handler) handleAPIConfig(w http.ResponseWriter, r *http.Request) {
 	w.Header().Set("Content-Type", "application/json")
 	json.NewEncoder(w).Encode(map[string]any{
-		"locked_room": string(h.lockedRoom),
+		"locked_room":   string(h.lockedRoom),
+		"show_captions": h.showCaptions,
 	})
 }
 
@@ -77,6 +79,13 @@ func (h *Handler) handleAPIMedia(w http.ResponseWriter, r *http.Request) {
 	}
 
 	items, hasMore, total := store.GetPage(offset, limit)
+	if !h.showCaptions {
+		// GetPage returns copies, so clearing here doesn't touch the store.
+		for i := range items {
+			items[i].Caption = ""
+			items[i].CaptionHTML = ""
+		}
+	}
 
 	w.Header().Set("Content-Type", "application/json")
 	w.Header().Set("Cache-Control", "no-store")

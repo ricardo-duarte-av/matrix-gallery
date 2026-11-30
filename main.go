@@ -33,7 +33,10 @@ func main() {
 	log.Println("Proxy initialized")
 
 	manager := NewStoreManager(fetcher, proxy)
-	h := newHandler(manager, proxy, id.RoomID(cfg.RoomID), cfg.MediaSecret)
+	h := newHandler(manager, proxy, id.RoomID(cfg.RoomID), cfg.MediaSecret, cfg.ShowCaptions)
+	if cfg.ShowCaptions {
+		log.Println("Captions enabled")
+	}
 	if cfg.RoomID != "" {
 		log.Printf("Room lock enabled: serving only %s", cfg.RoomID)
 	}

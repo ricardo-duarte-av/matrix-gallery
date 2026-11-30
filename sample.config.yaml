@@ -23,3 +23,7 @@ listen_port: 8008
 
 # Directory used to cache generated thumbnails
 cache_dir: "./cache"
+
+# Show image/video captions (the message text sent along with the media) on
+# gallery cards and in the lightbox. Disabled by default.
+show_captions: false

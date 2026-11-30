@@ -215,6 +215,21 @@
     text-overflow: ellipsis;
   }
 
+  .media-caption {
+    padding: 6px 8px 0;
+    font-size: .75rem;
+    line-height: 1.35;
+    color: var(--text);
+    overflow-wrap: anywhere;
+    display: -webkit-box;
+    -webkit-line-clamp: 3;
+    -webkit-box-orient: vertical;
+    overflow: hidden;
+  }
+  .media-caption a, #lb-caption a { color: #a78bfa; }
+  .media-caption p, .media-caption blockquote, .media-caption ul, .media-caption ol, .media-caption pre { margin: 0; padding: 0; display: inline; }
+  .media-caption pre, .media-caption code, #lb-caption code, #lb-caption pre { font-family: ui-monospace, monospace; font-size: .9em; }
+
   .media-reactions {
     display: flex;
     flex-wrap: wrap;
@@ -305,6 +320,20 @@
     text-align: center;
   }
 
+  #lb-caption {
+    margin-top: 6px;
+    font-size: .85rem;
+    line-height: 1.4;
+    color: var(--text);
+    max-width: min(92vw, 800px);
+    max-height: 20vh;
+    overflow-y: auto;
+    overflow-wrap: anywhere;
+    text-align: center;
+  }
+  #lb-caption:empty { display: none; }
+  #lb-caption p { margin: 0 0 .4em; }
+
   #lb-close {
     position: fixed;
     top: 14px;
@@ -393,6 +422,7 @@
     <div id="lb-content"></div>
   </div>
   <div id="lb-meta"></div>
+  <div id="lb-caption"></div>
   <button id="lb-next" aria-label="Next">›</button>
 </div>
 
@@ -465,6 +495,7 @@
   const lb           = document.getElementById('lightbox');
   const lbContent    = document.getElementById('lb-content');
   const lbMeta       = document.getElementById('lb-meta');
+  const lbCaption    = document.getElementById('lb-caption');
   const lbPrev       = document.getElementById('lb-prev');
   const lbNext       = document.getElementById('lb-next');
   const roomSelector = document.getElementById('room-selector');
@@ -493,6 +524,73 @@
     div.className = 'sender-avatar-placeholder';
     div.textContent = (name || '?')[0];
     return div;
+  }
+
+  // ── Captions ───────────────────────────────────────────────────────────────
+  let showCaptions = false;   // set from /api/config
+
+  const CAPTION_TAGS = new Set(['A','B','STRONG','I','EM','U','S','DEL','STRIKE','CODE','PRE',
+    'BR','P','SPAN','BLOCKQUOTE','UL','OL','LI','SUB','SUP','H1','H2','H3','H4','H5','H6']);
+  const SAFE_HREF = /^(https?:|mailto:)/i;
+  const URL_RE = /\bhttps?:\/\/[^\s<>"']+[^\s<>"'.,;:!?)\]]/g;
+
+  // Copy an untrusted DOM subtree into `out`, keeping only allowlisted tags
+  // (with no attributes except a safe href on <a>). Anything else is unwrapped.
+  function sanitizeInto(src, out) {
+    for (const node of src.childNodes) {
+      if (node.nodeType === Node.TEXT_NODE) {
+        out.appendChild(document.createTextNode(node.nodeValue));
+      } else if (node.nodeType === Node.ELEMENT_NODE) {
+        if (node.tagName === 'SCRIPT' || node.tagName === 'STYLE' || node.tagName === 'MX-REPLY') continue;
+        if (!CAPTION_TAGS.has(node.tagName)) { sanitizeInto(node, out); continue; }
+        const el = document.createElement(node.tagName);
+        if (node.tagName === 'A') {
+          const href = (node.getAttribute('href') || '').trim();
+          if (SAFE_HREF.test(href)) {
+            el.href = href;
+            el.target = '_blank';
+            el.rel = 'noopener noreferrer';
+          }
+        }
+        sanitizeInto(node, el);
+        out.appendChild(el);
+      }
+    }
+  }
+
+  // Plain text with bare URLs turned into links.
+  function linkifyInto(text, out) {
+    let last = 0;
+    for (const m of text.matchAll(URL_RE)) {
+      if (m.index > last) out.appendChild(document.createTextNode(text.slice(last, m.index)));
+      const a = document.createElement('a');
+      a.href = m[0]; a.textContent = m[0];
+      a.target = '_blank'; a.rel = 'noopener noreferrer';
+      out.appendChild(a);
+      last = m.index + m[0].length;
+    }
+    if (last < text.length) out.appendChild(document.createTextNode(text.slice(last)));
+  }
+
+  function renderCaption(item, out) {
+    if (item.caption_html) {
+      const doc = new DOMParser().parseFromString(item.caption_html, 'text/html');
+      sanitizeInto(doc.body, out);
+      // Linkify bare URLs left in text nodes outside existing links.
+      const walker = document.createTreeWalker(out, NodeFilter.SHOW_TEXT);
+      const texts = [];
+      while (walker.nextNode()) if (!walker.currentNode.parentElement.closest('a')) texts.push(walker.currentNode);
+      for (const t of texts) {
+        if (!URL_RE.test(t.nodeValue)) continue;
+        URL_RE.lastIndex = 0;
+        const frag = document.createDocumentFragment();
+        linkifyInto(t.nodeValue, frag);
+        t.replaceWith(frag);
+      }
+      URL_RE.lastIndex = 0;
+    } else {
+      linkifyInto(item.caption, out);
+    }
   }
 
   function buildCard(item, globalIndex) {
@@ -573,6 +671,15 @@
           if (thumb) thumb.style.visibility = '';
         }
       });
+    }
+
+    if (showCaptions && item.caption) {
+      const cap = document.createElement('div');
+      cap.className = 'media-caption';
+      renderCaption(item, cap);
+      // Let caption links open without also opening the lightbox.
+      cap.addEventListener('click', e => { if (e.target.closest('a')) e.stopPropagation(); });
+      card.appendChild(cap);
     }
 
     const info = document.createElement('div');
@@ -702,6 +809,7 @@
       const cfgRes = await fetch('/api/config');
       const cfg = await cfgRes.json();
       lockedRoom = cfg.locked_room || '';
+      showCaptions = !!cfg.show_captions;
 
       const res = await fetch('/api/rooms');
       const rooms = await res.json();
@@ -818,6 +926,9 @@
 
     const parts = [item.filename, item.sender].filter(Boolean);
     lbMeta.textContent = parts.join(' · ');
+
+    lbCaption.innerHTML = '';
+    if (showCaptions && item.caption) renderCaption(item, lbCaption);
 
     lbPrev.disabled = lbIndex <= 0;
     lbNext.disabled = lbIndex >= items.length - 1;

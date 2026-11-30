@@ -15,6 +15,7 @@ type Config struct {
 	ListenAddress string `yaml:"listen_address"`
 	ListenPort    int    `yaml:"listen_port"`
 	CacheDir      string `yaml:"cache_dir"`
+	ShowCaptions  bool   `yaml:"show_captions"`
 }
 
 // ListenAddr returns the combined host:port string for http.ListenAndServe.

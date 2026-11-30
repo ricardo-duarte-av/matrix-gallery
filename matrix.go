@@ -25,6 +25,8 @@ type MediaItem struct {
 	SenderAvatarURL string         `json:"sender_avatar_url,omitempty"`
 	Timestamp       int64          `json:"timestamp,omitempty"`
 	Reactions       map[string]int `json:"reactions,omitempty"`
+	Caption         string         `json:"caption,omitempty"`      // plain-text caption (body)
+	CaptionHTML     string         `json:"caption_html,omitempty"` // formatted_body; untrusted, sanitized client-side
 
 	// Original MXC details for the thumbnail, used for pre-caching.
 	ThumbServer  string `json:"-"`
@@ -118,7 +120,7 @@ func (f *MatrixFetcher) FetchBatch(ctx context.Context, roomID id.RoomID, fromTo
 			continue
 		}
 		msg := evt.Content.AsMessage()
-		
+
 		if msg.MsgType == event.MsgImage || msg.MsgType == event.MsgVideo || msg.MsgType == event.MsgFile {
 			log.Printf("DEBUG: Found media message msgtype=%q, url=%q, file=%v", msg.MsgType, msg.URL, msg.File != nil)
 		}
@@ -211,7 +213,7 @@ func (f *MatrixFetcher) GetJoinedRooms(ctx context.Context) ([]RoomInfo, error) 
 	for roomID, joinedRoom := range resp.Rooms.Join {
 		name := string(roomID)
 		isSpace := false
-		
+
 		// Determine name and filter out spaces
 		for _, evt := range joinedRoom.State.Events {
 			if evt.Type == event.StateRoomName {
@@ -226,7 +228,7 @@ func (f *MatrixFetcher) GetJoinedRooms(ctx context.Context) ([]RoomInfo, error) 
 				}
 			}
 		}
-		
+
 		if isSpace {
 			continue
 		}
@@ -298,7 +300,17 @@ func extractMediaItem(secret string, evt *event.Event, msg *event.MessageEventCo
 		mimeType = msg.Info.MimeType
 	}
 
+	// Per the Matrix spec (v1.10+), body is a caption when a separate
+	// filename is present and differs from it.
+	caption := msg.GetCaption()
+	var captionHTML string
+	if caption != "" {
+		captionHTML = msg.GetFormattedCaption()
+	}
+
 	return MediaItem{
+		Caption:      caption,
+		CaptionHTML:  captionHTML,
 		EventID:      evt.ID.String(),
 		Type:         itemType,
 		ThumbnailURL: thumbURL,
